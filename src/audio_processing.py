@@ -85,8 +85,8 @@ def load_audio(
     audio = _convert_audio_to_float(audio)
 
     # Kiểm tra cấu trúc audio
-    if audio.ndim > 2:
-        raise ValueError("Audio must be mono or stereo")
+    if audio.ndim not in (1, 2) or not audio.size or not np.isfinite(audio).all():
+        raise ValueError("WAV must contain finite mono or multichannel samples")
 
     # Stereo -> Mono nếu được yêu cầu
     if mono and audio.ndim == 2:
@@ -210,7 +210,7 @@ def apply_jitter_to_audio(
     audio: np.ndarray,
     fs: int,
     sigma_t: float,
-    random_seed: int | None = None
+    random_seed: int | None = 42
 ) -> dict:
     """
     Áp dụng Sampling Jitter lên tín hiệu audio.
@@ -247,19 +247,13 @@ def apply_jitter_to_audio(
         - audio_jittered
     """
 
-    if fs <= 0:
-        raise ValueError("fs must be > 0")
-
-    if sigma_t < 0:
-        raise ValueError("sigma_t must be >= 0")
-
     audio = np.asarray(
         audio,
         dtype=np.float64
     )
 
-    if len(audio) == 0:
-        raise ValueError("audio must not be empty")
+    if audio.ndim not in (1, 2) or not audio.size or not np.isfinite(audio).all():
+        raise ValueError("audio must be a nonempty finite mono or multichannel array")
 
     num_samples = audio.shape[0]
 
@@ -274,7 +268,7 @@ def apply_jitter_to_audio(
     )
 
     # Nội suy để tạo audio sau jitter
-    audio_jittered = interpolate_audio(
+    audio_jittered = audio.copy() if sigma_t == 0 else interpolate_audio(
         audio=audio,
         time_axis=time_axis,
         new_time_axis=jittered_time_axis

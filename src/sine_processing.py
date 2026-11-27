@@ -1,8 +1,23 @@
-# src/sine_processing.py
+"""Analytic sine sampling on nominal and jittered timestamps."""
+
+from math import log10, tau
 
 import numpy as np
 
-from src.jitter import generate_jittered_time_axis
+from src.jitter import MAX_SAMPLES, generate_jittered_time_axis, generate_time_axis
+
+
+def _sine_sample_count(frequency: float, fs: float, duration: float) -> int:
+    if not np.isfinite(fs) or fs <= 0:
+        raise ValueError("fs must be finite and > 0")
+    if not np.isfinite(frequency) or not 0 < frequency < fs / 2:
+        raise ValueError("frequency must be finite and within (0, fs/2)")
+    if not np.isfinite(duration) or duration <= 0:
+        raise ValueError("duration must be finite and > 0")
+    count = float(fs) * float(duration)
+    if not 2 <= count < MAX_SAMPLES + 1:
+        raise ValueError(f"int(fs * duration) must be between 2 and {MAX_SAMPLES:,}")
+    return int(count)
 
 
 def generate_sine_signal(
@@ -10,98 +25,34 @@ def generate_sine_signal(
     fs: float,
     duration: float,
     amplitude: float = 1.0,
-    phase: float = 0.0
+    phase: float = 0.0,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """
-    Tạo tín hiệu sin lý tưởng.
-
-    Công thức:
-        x(t) = A * sin(2*pi*f*t + phase)
-
-    Parameters
-    ----------
-    frequency : float
-        Tần số tín hiệu sin (Hz).
-
-    fs : float
-        Tần số lấy mẫu (Hz).
-
-    duration : float
-        Thời gian tín hiệu (giây).
-
-    amplitude : float
-        Biên độ tín hiệu sin.
-
-    phase : float
-        Pha ban đầu, đơn vị radian.
-
-    Returns
-    -------
-    time_axis : np.ndarray
-        Trục thời gian lý tưởng.
-
-    sine_signal : np.ndarray
-        Tín hiệu sin lý tưởng.
-    """
-
-    if frequency <= 0:
-        raise ValueError("frequency must be > 0")
-
-    if fs <= 0:
-        raise ValueError("fs must be > 0")
-
-    if duration <= 0:
-        raise ValueError("duration must be > 0")
-
-    if amplitude < 0:
-        raise ValueError("amplitude must be >= 0")
-
-    # Kiểm tra Nyquist
-    if frequency >= fs / 2:
-        raise ValueError(
-            "frequency must be smaller than fs/2 "
-            "to satisfy the Nyquist sampling condition"
-        )
-
-    num_samples = int(fs * duration)
-
-    if num_samples <= 0:
-        raise ValueError("Number of samples must be > 0")
-
-    time_axis = np.arange(num_samples) / fs
-
-    sine_signal = amplitude * np.sin(
-        2 * np.pi * frequency * time_axis + phase
-    )
-
-    return time_axis, sine_signal
+    """Return nominal timestamps and ideal analytic sine samples."""
+    time_axis = generate_time_axis(_sine_sample_count(frequency, fs, duration), fs)
+    return time_axis, evaluate_sine_at_time(time_axis, frequency, amplitude, phase)
 
 
 def evaluate_sine_at_time(
     time_axis: np.ndarray,
     frequency: float,
     amplitude: float = 1.0,
-    phase: float = 0.0
+    phase: float = 0.0,
 ) -> np.ndarray:
-    """
-    Tính giá trị tín hiệu sin tại các thời điểm bất kỳ.
-
-    Hàm này rất quan trọng khi Sampling Jitter làm
-    thời điểm lấy mẫu thay đổi.
-
-    Công thức:
-        x(t) = A * sin(2*pi*f*t + phase)
-    """
-
-    if frequency <= 0:
-        raise ValueError("frequency must be > 0")
-
-    if amplitude < 0:
-        raise ValueError("amplitude must be >= 0")
-
-    return amplitude * np.sin(
-        2 * np.pi * frequency * time_axis + phase
-    )
+    """Evaluate A sin(2πf t + phase) at the supplied timestamps."""
+    if not np.isfinite(frequency) or frequency <= 0:
+        raise ValueError("frequency must be finite and > 0")
+    if not np.isfinite(amplitude) or amplitude < 0:
+        raise ValueError("amplitude must be finite and >= 0")
+    if not np.isfinite(phase):
+        raise ValueError("phase must be finite")
+    time_axis = np.asarray(time_axis, dtype=np.float64)
+    if time_axis.ndim != 1:
+        raise ValueError("time_axis must be a 1D array")
+    with np.errstate(over="ignore", invalid="ignore"):
+        angles = tau * (frequency * time_axis) + phase
+    if not np.isfinite(angles).all():
+        raise ValueError("timestamps must produce finite sine phases")
+    return amplitude * np.sin(angles)
 
 
 def apply_jitter_to_sine(
@@ -111,162 +62,51 @@ def apply_jitter_to_sine(
     sigma_t: float,
     amplitude: float = 1.0,
     phase: float = 0.0,
-    random_seed: int | None = None
-) -> dict:
-    """
-    Tạo tín hiệu sin lý tưởng và tín hiệu sin có Sampling Jitter.
-
-    Quy trình:
-
-        1. Tạo thời gian lý tưởng:
-               t[n] = n / fs
-
-        2. Sinh Gaussian Jitter:
-               delta[n] ~ N(0, sigma_t^2)
-
-        3. Tạo thời điểm lấy mẫu bị jitter:
-               t_jitter[n] = t[n] + delta[n]
-
-        4. Tính:
-               x_ideal[n]
-               x_jittered[n]
-
-    Parameters
-    ----------
-    frequency : float
-        Tần số tín hiệu sin (Hz).
-
-    fs : float
-        Tần số lấy mẫu (Hz).
-
-    duration : float
-        Thời gian tín hiệu (giây).
-
-    sigma_t : float
-        Độ lệch chuẩn Sampling Jitter (giây).
-
-    amplitude : float
-        Biên độ tín hiệu.
-
-    phase : float
-        Pha ban đầu (radian).
-
-    random_seed : int | None
-        Seed để tái lập kết quả khi debug.
-
-    Returns
-    -------
-    dict
-        Bao gồm:
-
-        time_axis
-        jitter
-        jittered_time_axis
-        sine_ideal
-        sine_jittered
-    """
-
-    if frequency <= 0:
-        raise ValueError("frequency must be > 0")
-
-    if fs <= 0:
-        raise ValueError("fs must be > 0")
-
-    if duration <= 0:
-        raise ValueError("duration must be > 0")
-
-    if sigma_t < 0:
-        raise ValueError("sigma_t must be >= 0")
-
-    if amplitude < 0:
-        raise ValueError("amplitude must be >= 0")
-
-    # Tránh aliasing
-    if frequency >= fs / 2:
-        raise ValueError(
-            "frequency must be smaller than fs/2 "
-            "to satisfy the Nyquist sampling condition"
-        )
-
-    num_samples = int(fs * duration)
-
-    if num_samples <= 0:
-        raise ValueError("Number of samples must be > 0")
-
-    # Dùng hàm chung từ jitter.py
-    time_axis, jitter, jittered_time_axis = (
-        generate_jittered_time_axis(
-            num_samples=num_samples,
-            fs=fs,
-            sigma_t=sigma_t,
-            random_seed=random_seed
-        )
+    random_seed: int | None = 42,
+) -> dict[str, np.ndarray]:
+    """Sample the same analytic sine at nominal and actual times."""
+    num_samples = _sine_sample_count(frequency, fs, duration)
+    time_axis, jitter, jittered_time_axis = generate_jittered_time_axis(
+        num_samples, fs, sigma_t, random_seed=random_seed
     )
-
-    # Tín hiệu sin lý tưởng
-    sine_ideal = evaluate_sine_at_time(
-        time_axis=time_axis,
-        frequency=frequency,
-        amplitude=amplitude,
-        phase=phase
+    sine_ideal = evaluate_sine_at_time(time_axis, frequency, amplitude, phase)
+    sine_jittered = (
+        sine_ideal.copy()
+        if sigma_t == 0
+        else evaluate_sine_at_time(jittered_time_axis, frequency, amplitude, phase)
     )
-
-    # Tín hiệu sin lấy mẫu tại thời điểm bị jitter
-    sine_jittered = evaluate_sine_at_time(
-        time_axis=jittered_time_axis,
-        frequency=frequency,
-        amplitude=amplitude,
-        phase=phase
-    )
-
     return {
         "time_axis": time_axis,
         "jitter": jitter,
         "jittered_time_axis": jittered_time_axis,
         "sine_ideal": sine_ideal,
-        "sine_jittered": sine_jittered
+        "sine_jittered": sine_jittered,
     }
 
 
-def calculate_theoretical_jitter_snr(
-    frequency: float,
-    sigma_t: float
-) -> float:
-    """
-    Tính SNR lý thuyết do Sampling Jitter
-    đối với tín hiệu sin.
-
-    Công thức:
-
-        SNR_jitter =
-        -20 * log10(2*pi*f*sigma_t)
-
-    Parameters
-    ----------
-    frequency : float
-        Tần số tín hiệu sin (Hz).
-
-    sigma_t : float
-        Độ lệch chuẩn jitter (giây).
-
-    Returns
-    -------
-    float
-        SNR lý thuyết (dB).
-    """
-
-    if frequency <= 0:
-        raise ValueError("frequency must be > 0")
-
-    if sigma_t < 0:
-        raise ValueError("sigma_t must be >= 0")
-
-    # Không jitter -> không có noise do jitter
+def calculate_theoretical_jitter_snr(frequency: float, sigma_t: float) -> float:
+    """Small-phase-error approximation in dB, for a nonzero sine."""
+    if not np.isfinite(frequency) or frequency <= 0:
+        raise ValueError("frequency must be finite and > 0")
+    if not np.isfinite(sigma_t) or sigma_t < 0:
+        raise ValueError("sigma_t must be finite and >= 0")
     if sigma_t == 0:
         return float("inf")
+    return -20 * (log10(tau) + log10(frequency) + log10(sigma_t))
 
-    return float(
-        -20 * np.log10(
-            2 * np.pi * frequency * sigma_t
-        )
-    )
+
+def has_representative_sine_phase(frequency: float, fs: float, num_samples: int) -> bool:
+    """Check whether sampled sin² and cos² means are within 0.05 of 0.5.
+
+    The magnitude of the mean doubled-phase phasor bounds this deviation
+    for every initial phase. Its geometric sum avoids allocating another grid.
+    """
+    cycles_per_sample = 2 * (frequency / fs)
+    offset = cycles_per_sample - round(cycles_per_sample)
+    coherence = abs(np.sinc(num_samples * offset) / np.sinc(offset))
+    return bool(coherence <= 0.1)
+
+
+def is_small_jitter(frequency: float, sigma_t: float) -> bool:
+    """Whether RMS phase error is below the specified 0.3 rad heuristic."""
+    return float(frequency) * float(sigma_t) < 0.3 / tau

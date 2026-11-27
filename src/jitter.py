@@ -1,101 +1,67 @@
-# src/jitter.py
+"""Gaussian timing jitter on the nominal sample grid, in seconds."""
+
+from numbers import Integral
 
 import numpy as np
 
+MAX_SAMPLES = 10_000_000
+
+
+def _validate_sample_count(num_samples: int) -> None:
+    if isinstance(num_samples, bool) or not isinstance(num_samples, Integral):
+        raise ValueError("num_samples must be an integer")
+    if not 1 <= num_samples <= MAX_SAMPLES:
+        raise ValueError(f"num_samples must be between 1 and {MAX_SAMPLES:,}")
+
 
 def generate_time_axis(num_samples: int, fs: float) -> np.ndarray:
-    """
-    Tạo trục thời gian lý tưởng cho num_samples mẫu.
-
-    Parameters
-    ----------
-    num_samples : int
-        Số lượng mẫu.
-    fs : float
-        Tần số lấy mẫu (Hz).
-
-    Returns
-    -------
-    np.ndarray
-        Mảng thời gian lý tưởng t[n] = n / fs.
-    """
-    if num_samples <= 0:
-        raise ValueError("num_samples must be > 0")
-    if fs <= 0:
-        raise ValueError("fs must be > 0")
-
-    return np.arange(num_samples) / fs
+    """Return nominal sample times n / Fs."""
+    _validate_sample_count(num_samples)
+    if not np.isfinite(fs) or fs <= 0:
+        raise ValueError("fs must be finite and > 0")
+    if (num_samples - 1) / float(fs) == float("inf"):
+        raise ValueError("nominal timestamps exceed floating-point range")
+    return np.arange(num_samples, dtype=np.float64) / fs
 
 
-def generate_jitter(num_samples: int, sigma_t: float, random_seed: int | None = None) -> np.ndarray:
-    """
-    Sinh sampling jitter Gaussian: delta[n] ~ N(0, sigma_t^2)
-
-    Parameters
-    ----------
-    num_samples : int
-        Số lượng mẫu cần sinh jitter.
-    sigma_t : float
-        Độ lệch chuẩn của jitter, đơn vị giây.
-    random_seed : int | None
-        Seed để tái lập kết quả khi debug.
-
-    Returns
-    -------
-    np.ndarray
-        Mảng jitter delta[n], đơn vị giây.
-    """
-    if num_samples <= 0:
-        raise ValueError("num_samples must be > 0")
-    if sigma_t < 0:
-        raise ValueError("sigma_t must be >= 0")
-
-    rng = np.random.default_rng(random_seed)
-    return rng.normal(loc=0.0, scale=sigma_t, size=num_samples)
+def generate_jitter(
+    num_samples: int, sigma_t: float, random_seed: int | None = 42
+) -> np.ndarray:
+    """Scale a standard-normal realization by sigma_t, without clipping."""
+    _validate_sample_count(num_samples)
+    if not np.isfinite(sigma_t) or sigma_t < 0:
+        raise ValueError("sigma_t must be finite and >= 0")
+    if random_seed is not None and (
+        isinstance(random_seed, bool) or not isinstance(random_seed, Integral) or random_seed < 0
+    ):
+        raise ValueError("random_seed must be a nonnegative integer or None")
+    if sigma_t == 0:
+        return np.zeros(num_samples, dtype=np.float64)
+    realization = np.random.default_rng(random_seed).standard_normal(num_samples)
+    with np.errstate(over="ignore"):
+        realization *= sigma_t
+    if not np.isfinite(realization).all():
+        raise ValueError("timing errors exceed floating-point range")
+    return realization
 
 
 def apply_jitter_to_time_axis(time_axis: np.ndarray, jitter: np.ndarray) -> np.ndarray:
-    """
-    Tạo trục thời gian mới sau khi cộng jitter:
-    t_jittered[n] = t_ideal[n] + delta[n]
-
-    Parameters
-    ----------
-    time_axis : np.ndarray
-        Trục thời gian lý tưởng.
-    jitter : np.ndarray
-        Mảng jitter cùng kích thước.
-
-    Returns
-    -------
-    np.ndarray
-        Trục thời gian có jitter.
-    """
-    if len(time_axis) != len(jitter):
-        raise ValueError("time_axis and jitter must have the same length")
-
-    return time_axis + jitter
+    """Add timing errors while preserving nominal sample indices."""
+    time_axis = np.asarray(time_axis, dtype=np.float64)
+    jitter = np.asarray(jitter, dtype=np.float64)
+    if time_axis.ndim != 1 or time_axis.shape != jitter.shape or not time_axis.size:
+        raise ValueError("time_axis and jitter must be nonempty 1D arrays of the same shape")
+    with np.errstate(over="ignore", invalid="ignore"):
+        jittered_time_axis = time_axis + jitter
+    if not np.isfinite(jittered_time_axis).all():
+        raise ValueError("timestamps and timing errors must have a finite sum")
+    return jittered_time_axis
 
 
 def generate_jittered_time_axis(
-    num_samples: int,
-    fs: float,
-    sigma_t: float,
-    random_seed: int | None = None
+    num_samples: int, fs: float, sigma_t: float, random_seed: int | None = 42
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """
-    Hàm tiện lợi: tạo luôn
-    - time_axis lý tưởng
-    - jitter
-    - time_axis có jitter
-
-    Returns
-    -------
-    tuple[np.ndarray, np.ndarray, np.ndarray]
-        (time_axis, jitter, jittered_time_axis)
-    """
+    """Return nominal times, Gaussian timing errors and actual times."""
     time_axis = generate_time_axis(num_samples, fs)
     jitter = generate_jitter(num_samples, sigma_t, random_seed=random_seed)
-    jittered_time_axis = apply_jitter_to_time_axis(time_axis, jitter)
-
-    return time_axis, jitter, jittered_time_axis
+    return time_axis, jitter, apply_jitter_to_time_axis(time_axis, jitter)
