@@ -20,7 +20,8 @@ from services.audio_player import AudioPlayer, playback_buffers
 from src.signal_generator import SOURCES
 from src.spectrum import DB_FLOOR, decibels
 from ui import theme
-from ui.motion import AnimatedTabs, Presets, pulse
+from ui.motion import AnimatedTabs, Presets
+from ui.spectral_plot import SpectralViewport
 from ui.widgets import button, db, label, legend, number, panel, plot, presets, scroll, trace
 
 
@@ -42,7 +43,6 @@ class AudioPage(QWidget):
         self.pending_config = None
         self.timer = QTimer(self, interval=55)
         self.timer.timeout.connect(self.update_transport)
-        self.timer.start()
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(26, 19, 26, 20)
@@ -55,6 +55,7 @@ class AudioPage(QWidget):
         body.setSpacing(14)
         outer.addLayout(body, 1)
         rail, controls = panel(13)
+        rail.setObjectName("configuration")
         sidebar = scroll(rail)
         sidebar.setFixedWidth(235)
         body.addWidget(sidebar)
@@ -105,6 +106,7 @@ class AudioPage(QWidget):
         workspace.addWidget(self.tabs, 1)
         self.wave = plot("Thời gian danh định", "Biên độ", "s")
         self.residual = plot("Thời gian danh định", "Sai số", "s")
+        self.wave_views = tuple(SpectralViewport(graph) for graph in (self.wave, self.residual))
         self.psd = plot("Tần số", "PSD", "Hz", "dBFS/Hz")
         self.stft = QWidget()
         layout = QHBoxLayout(self.stft)
@@ -258,40 +260,54 @@ class AudioPage(QWidget):
                               f"σ đo {r.measured_sigma_s*1e6:.3g} µs")
         self.warnings = "  ".join(r.warnings)
         self.status.setText(self.warnings)
-        pulse(self.metadata)
         self.region.setBounds((0, len(r.t)/r.fs))
         self.region.setRegion(selection)
         self.show_gain()
+        self.update_transport()
         self.render_wave()
 
     def render_wave(self):
         if self.result is None:
             return
         r = self.result
-        x, y, error = channel_samples(r, self.channel.currentIndex())
+        x, _, _ = channel_samples(r, self.channel.currentIndex())
         self.overview.clear()
         time, envelope = minmax_envelope(r.t, x)
-        shade = pg.mkColor(theme.IDEAL)
-        shade.setAlphaF(.48)
-        trace(self.overview, time, envelope, shade)
+        reduced = time is not r.t
+        # Each overview bin is a vertical min/max segment. Joining the bins
+        # produces a dense zigzag that is expensive to rasterize on Windows.
+        self.overview.addItem(pg.PlotCurveItem(
+            time, envelope, pen=pg.mkPen("#7796a2", width=1),
+            antialias=False, connect="pairs" if reduced else "all",
+        ))
         self.overview.addItem(self.region)
         self.overview.addItem(self.playhead, ignoreBounds=True)
         self.overview.setXRange(0, len(r.t)/r.fs, padding=0)
-        for graph in (self.wave, self.residual):
-            graph.clear()
-        legend(self.wave)
-        trace(self.wave, r.t, x, theme.IDEAL, "Gốc")
-        trace(self.wave, r.t, y, theme.JITTERED, "Sau jitter", dashed=True)
-        trace(self.residual, r.t, error, theme.ERROR)
-        for graph in (self.wave, self.residual):
-            for curve in graph.listDataItems():
-                curve.setDownsampling(auto=True, method="peak")
-                curve.setClipToView(True)
-            graph.enableAutoRange(axis="y")
-        peak = max(float(np.max(abs(x))), float(np.max(abs(y))), .001)
-        self.wave.setYRange(-peak, peak, padding=.05)
+        for view in self.wave_views:
+            view.series = ()
+            view.graph.clear()
         self.zoom_selection()
         self.change_tab()
+
+    def render_time_tab(self, index):
+        view = self.wave_views[index]
+        if view.series:
+            return
+        r = self.result
+        channel = self.channel.currentIndex()
+        x, y, error = channel_samples(r, channel)
+        graph = view.graph
+        graph.disableAutoRange(axis="x")
+        if index == 0:
+            legend(graph)
+            specs = ((x, theme.IDEAL, "Gốc"), (y, theme.JITTERED, "Sau jitter"))
+        else:
+            specs = ((error, theme.ERROR, None),)
+        view.series = tuple((r.t, values, trace(graph, [], [], color, title,
+                                                dashed=title == "Sau jitter"))
+                            for values, color, title in specs)
+        view.refresh()
+        graph.enableAutoRange(axis="y")
 
     def zoom_selection(self):
         low, high = self.region.getRegion()
@@ -313,7 +329,11 @@ class AudioPage(QWidget):
 
     def change_tab(self):
         self.cancel_button.setEnabled(self.progress.isVisible() or self.details.active is not None)
-        if self.result is None or self.tabs.currentIndex() < 2:
+        if self.result is None:
+            return
+        index = self.tabs.currentIndex()
+        if index < 2:
+            self.render_time_tab(index)
             if self.ready:
                 self.status.setText(self.warnings)
             return
@@ -419,6 +439,7 @@ class AudioPage(QWidget):
         else:
             try:
                 self.player.play()
+                self.timer.start()
             except Exception as error:
                 self.status.setText(f"Thiết bị phát: {error}")
         self.update_transport()
@@ -433,10 +454,13 @@ class AudioPage(QWidget):
     def seek_frame(self, frame):
         if self.result is not None:
             self.player.seek(frame)
+            self.update_transport()
 
     def update_transport(self):
         if self.result is None:
             return
+        if not self.player.playing:
+            self.timer.stop()
         frame = self.player.position()
         if not self.seek.isSliderDown():
             self.seek.setValue(frame)

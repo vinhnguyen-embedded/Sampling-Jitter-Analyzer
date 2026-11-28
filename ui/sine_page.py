@@ -55,6 +55,7 @@ class SinePage(QWidget):
         body.setSpacing(14)
         outer.addLayout(body, 1)
         controls, self.controls = panel(13)
+        controls.setObjectName("configuration")
         if not explorer:
             self.controls.setSpacing(6)
         rail = scroll(controls)
@@ -161,7 +162,8 @@ class SinePage(QWidget):
                 graph.scene().sigMouseMoved.connect(lambda pos, g=graph: self.read_cursor(g, pos))
             self.tabs.setCurrentIndex(1)
             self.tabs.currentChanged.connect(self.tab_changed)
-            workspace.addWidget(label("Sai số theo mẫu", "section"))
+            self.residual_heading = label("Sai số theo mẫu", "section")
+            workspace.addWidget(self.residual_heading)
             self.residual = plot("Thời gian danh định", "Sai số", "ms")
             self.residual.getAxis("left").setWidth(64)
             self.residual.setMaximumHeight(160)
@@ -429,6 +431,9 @@ class SinePage(QWidget):
             self.syncing_time = False
 
     def tab_changed(self):
+        waveform = self.tabs.currentIndex() == 1
+        self.residual_heading.setVisible(waveform)
+        self.residual.setVisible(waveform)
         if self.result is None:
             return
         graph, index = self.tabs.currentWidget(), self.tabs.currentIndex()

@@ -29,14 +29,24 @@ def reconstruct(audio, positions, *, method="linear", cancel=lambda: None):
         return output[:, 0] if audio.ndim == 1 else output
     radius = 16
     offsets = np.arange(1 - radius, radius + 1)
+    signs = np.where(offsets % 2 == 0, 1., -1.)
+    center = radius - 1
     for start in range(0, len(positions), 4096):
         cancel()
         stop = start + 4096
         query = np.clip(positions[start:stop], -radius, len(audio) - 1 + radius)
-        indices = np.floor(query).astype(np.int64)[:, None] + offsets
-        distance = query[:, None] - indices
-        weights = np.sinc(distance) * np.sinc(distance / radius)
-        weights[abs(distance) >= radius] = 0
+        left = np.floor(query).astype(np.int64)
+        phase = query - left
+        distance = phase[:, None] - offsets
+        window = np.sinc(distance / radius)
+        # sin(π(phase - offset)) = (-1)**offset * sin(π*phase).
+        # Evaluate the center separately for the removable singularity at zero.
+        distance[:, center] = 1
+        weights = np.sin(np.pi * phase)[:, None] * signs / (np.pi * distance)
+        weights[:, center] = np.sinc(phase)
+        weights[phase == 0, -1] = 0
+        weights *= window
+        indices = left[:, None] + offsets
         weights /= weights.sum(axis=1, keepdims=True)
         samples = source[indices.clip(0, len(audio) - 1)]
         output[start:stop] = np.einsum("ij,ijk->ik", weights, samples)

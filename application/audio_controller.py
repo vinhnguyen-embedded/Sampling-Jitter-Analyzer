@@ -7,7 +7,7 @@ import numpy as np
 
 from services.audio_io import read_wav
 from src.interpolation import reconstruct
-from src.jitter import generate_jittered_time_axis
+from src.jitter import apply_jitter_to_time_axis, generate_jitter, generate_jittered_time_axis
 from src.signal_generator import TONES, test_signal
 from src.snr import calculate_rms, calculate_snr
 from src.spectrum import power_density, spectrogram
@@ -72,13 +72,14 @@ def simulate_audio(config: AudioConfig, cancel=lambda: None) -> AudioResult:
 
 def audio_sweep(result, cancel):
     sigmas = np.unique(np.r_[np.geomspace(1e-8, 1e-4, 9), result.config.sigma_s])
+    realization = generate_jitter(len(result.t), 1, result.config.seed)
     values = []
     for sigma in sigmas:
         cancel()
         if sigma == result.config.sigma_s:
             values.append(result.snr_db)
             continue
-        _, _, tj = generate_jittered_time_axis(len(result.t), result.fs, sigma, result.config.seed)
+        tj = apply_jitter_to_time_axis(result.t, sigma * realization)
         y = _evaluate(result.config, result.ideal, result.fs, result.t, tj, cancel)
         values.append(calculate_snr(result.ideal, y)[0])
     return sigmas, np.array(values)

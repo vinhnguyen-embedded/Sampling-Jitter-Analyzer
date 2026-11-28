@@ -23,6 +23,38 @@ def test_lanczos_improves_interior_fractional_delay(frequency):
     assert errors[1] < errors[0] * .6
 
 
+def test_lanczos_matches_direct_kernel_for_multichannel_queries():
+    rng = np.random.default_rng(42)
+    source = rng.normal(size=(9000, 3))
+    query = np.r_[rng.uniform(-20, 9020, 8500), -100, 0, 5, 8999, 10000,
+                  np.nextafter(5., 0.), np.nextafter(5., 6.)]
+    clipped = np.clip(query, -16, len(source) - 1 + 16)
+    indices = np.floor(clipped).astype(int)[:, None] + np.arange(-15, 17)
+    distance = clipped[:, None] - indices
+    kernel = np.sinc(distance) * np.sinc(distance / 16)
+    kernel[abs(distance) >= 16] = 0
+    kernel /= kernel.sum(axis=1, keepdims=True)
+    expected = np.einsum("ij,ijk->ik", kernel, source[indices.clip(0, len(source) - 1)])
+    np.testing.assert_allclose(reconstruct(source, query, method="lanczos"), expected,
+                               rtol=2e-14, atol=2e-14)
+
+
+def test_lanczos_matches_direct_kernel_for_multichannel_queries():
+    rng = np.random.default_rng(42)
+    source = rng.normal(size=(9000, 3))
+    query = np.r_[rng.uniform(-20, 9020, 8500), -100, 0, 5, 8999, 10000,
+                  np.nextafter(5., 0.), np.nextafter(5., 6.)]
+    clipped = np.clip(query, -16, len(source) - 1 + 16)
+    indices = np.floor(clipped).astype(int)[:, None] + np.arange(-15, 17)
+    distance = clipped[:, None] - indices
+    kernel = np.sinc(distance) * np.sinc(distance / 16)
+    kernel[abs(distance) >= 16] = 0
+    kernel /= kernel.sum(axis=1, keepdims=True)
+    expected = np.einsum("ij,ijk->ik", kernel, source[indices.clip(0, len(source) - 1)])
+    np.testing.assert_allclose(reconstruct(source, query, method="lanczos"), expected,
+                               rtol=2e-14, atol=2e-14)
+
+
 def test_constant_edge_extension_and_channels():
     x = np.column_stack([np.arange(60), -np.arange(60)])
     q = np.array([-200, 200, 20])

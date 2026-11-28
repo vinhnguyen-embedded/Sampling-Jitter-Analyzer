@@ -10,13 +10,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from application.models import SineConfig
-from application.sine_views import capture_sine
 from ui import theme
 from ui.audio_page import AudioPage
+from ui.education_pages import explorer, overview
 from ui.sine_page import SinePage
 from ui.motion import pulse
-from ui.widgets import button, label, legend, plot, trace
+from ui.widgets import button, label
 
 ROOT = Path(__file__).resolve().parents[1]
 MEMBERS = ("Nguyễn Quang Vinh", "Huỳnh Tấn Hòa", "Bùi Tấn Hợp", "Đoàn Thành Đạt")
@@ -65,21 +64,19 @@ class MainWindow(QMainWindow):
         nav_layout.addWidget(button("Trợ giúp", self.about))
         layout.addWidget(nav)
         self.stack = QStackedWidget()
-        self.explorer = SinePage(True)
+        self.explorer = explorer(self.navigate)
         self.sine = SinePage()
         self.audio = AudioPage()
-        self.pages = (self.overview(), self.explorer, self.sine, self.audio)
+        self.pages = (overview(self.navigate, self.about, logo(34)), self.explorer, self.sine, self.audio)
         for page in self.pages:
             self.stack.addWidget(page)
         layout.addWidget(self.stack, 1)
-        self.opened = {0}
+        self.opened = {0, 1}
         self.closing = False
         self.navigate(0)
 
     def navigate(self, index):
         old = self.stack.currentIndex()
-        if old == 1 and index != old:
-            self.explorer.pause_animation()
         if old == 3 and index != old:
             self.audio.stop_audio()
         self.group.button(index).setChecked(True)
@@ -92,45 +89,6 @@ class MainWindow(QMainWindow):
         if index not in self.opened:
             self.opened.add(index)
             self.pages[index].run()
-
-    def overview(self):
-        page = QWidget()
-        base = QVBoxLayout(page)
-        base.setContentsMargins(36, 25, 36, 22)
-        base.setSpacing(15)
-        heading = label("Phân tích jitter lấy mẫu", "hero")
-        page.setProperty("pageTitle", heading)
-        base.addWidget(heading)
-        base.addWidget(label("Khám phá cách sai lệch thời điểm lấy mẫu biến thành sai số trên tín hiệu sin và âm thanh.",
-                             "muted", True))
-        actions = QHBoxLayout()
-        actions.addWidget(button("Khám phá jitter", lambda: self.navigate(1), True))
-        actions.addWidget(button("Phân tích sin", lambda: self.navigate(2)))
-        actions.addWidget(button("Nghe so sánh", lambda: self.navigate(3)))
-        actions.addStretch()
-        base.addLayout(actions)
-        graph = plot("Thời gian", "Biên độ", "ms")
-        base.addWidget(graph, 8)
-        result, n, ref_t, ref = capture_sine(SineConfig(duration_s=.02, sigma_s=21e-6,
-                                                       sample_rate_hz=24_000), 2)
-        legend(graph)
-        trace(graph, ref_t*1e3, ref, theme.REFERENCE, "Sin liên tục")
-        trace(graph, result.t_ideal[:n]*1e3, result.ideal[:n], theme.IDEAL,
-              "Mẫu danh định", marker="o", line=False)
-        trace(graph, result.t_jittered[:n]*1e3, result.jittered[:n], theme.JITTERED,
-              "Mẫu thực", marker="t", line=False)
-        base.addWidget(label("Ví dụ minh họa · f₀ = 1 kHz · Fₛ = 24 kHz · σₜ = 21 µs", "muted"))
-        row = QHBoxLayout()
-        row.addWidget(logo(37))
-        identity = QVBoxLayout()
-        identity.setSpacing(2)
-        identity.addWidget(label("Trường Đại học Bách khoa · Nhóm 06", "section"))
-        identity.addWidget(label("Bài tập lớn Xử lý số tín hiệu", "muted"))
-        row.addLayout(identity)
-        row.addStretch()
-        row.addWidget(button("Thông tin nhóm", self.about))
-        base.addLayout(row)
-        return page
 
     def about(self):
         dialog = QDialog(self)
@@ -149,11 +107,9 @@ class MainWindow(QMainWindow):
         dialog.exec()
 
     def closeEvent(self, event):
-        jobs = [task for page in self.pages[1:] for task in (page.runner, page.details, page.exporter)]
+        jobs = [task for page in (self.sine, self.audio) for task in (page.runner, page.details, page.exporter)]
         if not self.closing:
             self.closing = True
-            self.explorer.pause_animation()
-            self.explorer.debounce.stop()
             self.audio.stop_audio()
             for job in jobs:
                 job.cancel()

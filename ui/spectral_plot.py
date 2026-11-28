@@ -1,4 +1,4 @@
-"""Viewport-only extrema reduction for dense FFT traces."""
+"""Viewport-only extrema reduction for dense traces."""
 import numpy as np
 
 
@@ -23,6 +23,7 @@ class SpectralViewport:
         self.graph = graph
         self.series = ()
         graph.getViewBox().sigXRangeChanged.connect(self.refresh)
+        graph.getViewBox().sigResized.connect(self.refresh)
 
     def display(self, series):
         self.series = series

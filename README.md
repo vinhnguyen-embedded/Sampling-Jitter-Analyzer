@@ -15,7 +15,7 @@ Dự án được kiểm tra với CPython 3.14 x64. Nếu đã có môi trườ
 
 ## Sử dụng
 
-- **Khám phá jitter** hiển thị đường sin liên tục, mẫu danh định, mẫu thực, độ dịch thời gian và sai số biên độ. Kéo thanh trượt để giữ cùng dãy Gaussian khi đổi σ. Chọn một mẫu hoặc dùng Bước để xem mà không chạy animation.
+- **Khám phá jitter** là bài viết cuộn minh họa cách sai lệch thời gian tạo sai số biên độ, vai trò của độ dốc và ảnh hưởng đến SNR. Cuối bài có liên kết đến Phân tích sin và Âm thanh.
 - **Phân tích sin** có chế độ lấy mẫu, dạng sóng trên lưới danh định, sai số, phổ, quét SNR và phân bố. Xuất CSV chứa timestamp và giá trị mẫu theo SI. Xuất PNG của biểu đồ đang mở.
 - **Âm thanh** mở WAV hoặc tạo sin, đa âm và chirp. Kéo vùng chọn ở biểu đồ tổng quan để đổi khung chi tiết. Thanh phát dùng một vị trí mẫu chung cho A, B và sai số cô lập. Đổi chế độ áp dụng từ block kế tiếp. Âm thanh nghe được có thể trễ thêm do buffer hệ điều hành và thiết bị.
 - Chế độ sai số cô lập hỗ trợ +0/+20/+40 dB. Mức phát mặc định 55%. Mức giảm đỉnh để tránh clipping được hiển thị, dùng chung cho A/B và tính riêng cho sai số. Xuất WAV float32 ghi mảng mô phỏng tại Fs gốc.

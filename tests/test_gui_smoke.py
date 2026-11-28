@@ -4,7 +4,7 @@ import time
 import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QPushButton, QScrollArea
 
 from application.workers import TaskRunner
 from ui.main_window import MainWindow
@@ -30,30 +30,49 @@ def test_native_pages_and_controls(qt):
     qt.processEvents()
     try:
         assert window.size().width() == 1024
-        window.navigate(1)
+        overview = window.pages[0]
+        assert isinstance(overview, QScrollArea)
+        assert overview.verticalScrollBar().maximum() > 0
+        features = {action.accessibleName(): action
+                    for action in overview.findChildren(QPushButton, "feature")}
+        features["Khám phá jitter"].click()
         explorer = window.explorer
-        wait_for(qt, lambda: explorer.result is not None)
-        assert explorer.frequency.lineEdit().width() >= 80
-        assert explorer.frequency.lineEdit().text() == "1000 Hz"
-        assert explorer.result.config.seed == 42
-        explorer.advance()
-        assert explorer.sample == 1
-        explorer.sigma.setValue(0)
-        wait_for(qt, lambda: explorer.result.config.sigma_s == 0)
-        assert not explorer.result.delta_t.any()
-        window.navigate(2)
+        assert isinstance(explorer, QScrollArea)
+        assert window.stack.currentWidget() is explorer
+        assert explorer.verticalScrollBar().maximum() > 0
+        assert not hasattr(explorer, "runner")
+        window.navigate(0)
+        cta = next(action for action in overview.findChildren(QPushButton)
+                   if action.text() == "Khám phá jitter →")
+        cta.click()
+        assert window.stack.currentWidget() is explorer
+        window.navigate(0)
+        features["Phân tích sin"].click()
         sine = window.sine
         wait_for(qt, lambda: sine.result is not None)
         assert sine.apply.isVisible()
         sine.tabs.currentWidget().setXRange(.2, 1.4, padding=0)
         assert sine.residual.viewRange()[0] == sine.tabs.currentWidget().viewRange()[0]
+        for index in range(sine.tabs.count()):
+            sine.tabs.setCurrentIndex(index)
+            assert sine.residual.isVisible() == (index == 1)
+            assert sine.residual_heading.isVisible() == (index == 1)
         for i, tab in ((3, "Phổ"), (4, "Quét SNR"), (5, "Phân bố")):
             sine.tabs.setCurrentIndex(i)
             wait_for(qt, lambda: tab in sine.cache)
-        window.navigate(3)
+        window.navigate(0)
+        features["Âm thanh"].click()
         audio = window.audio
         wait_for(qt, lambda: audio.result is not None)
+        result = audio.result
         assert not audio.player.playing
+        assert not audio.timer.isActive()
+        assert not audio.wave_views[1].series
+        audio.tabs.setCurrentIndex(1)
+        assert audio.wave_views[1].series
+        window.navigate(2)
+        window.navigate(3)
+        assert audio.result is result
         audio.seek_frame(300)
         audio.mode.setCurrentIndex(1)
         assert audio.player.position() == 300

@@ -15,6 +15,7 @@ THEORY = "#456249"
 REFERENCE = "#666058"
 GRID = "#8E8575"
 
+CONFIGURATION = "#AEA699"
 PAPER = "#F5F2E7"
 AXIS = "#504B42"
 MONO = "IBM Plex Mono"
@@ -23,10 +24,16 @@ STYLE = f"""
 QWidget {{ background: {CANVAS}; color: {TEXT}; font-size: 13px; }}
 QFrame#header {{ background: {SURFACE}; border-bottom: 1px solid {BORDER}; }}
 QFrame#panel {{ background: {SURFACE}; border: 0; }}
+QFrame#configuration {{ background: {CONFIGURATION}; border-radius: 8px; }}
+QFrame#configuration QLabel {{ color: #262522; }}
+QFrame#configuration QComboBox, QFrame#configuration QAbstractSpinBox,
+QFrame#configuration QPushButton {{ border-color: #554f47; }}
+QFrame#configuration QComboBox:focus, QFrame#configuration QAbstractSpinBox:focus,
+QFrame#configuration QPushButton:focus {{ border-color: #fff8eb; }}
 QFrame#rule {{ background: {BORDER}; }}
 QLabel {{ background: transparent; }}
 QLabel[role="metricHero"] {{ font: 38px "IBM Plex Mono"; }}
-QLabel[role="title"] {{ font-size: 29px; font-weight: 500; }}
+QLabel[role="title"] {{ font-size: 26px; font-weight: 500; }}
 QLabel[role="hero"] {{ font-size: 40px; font-weight: 500; }}
 QLabel[role="section"] {{ font-size: 17px; font-weight: 500; }}
 QLabel[role="muted"] {{ color: {SECONDARY}; }}
